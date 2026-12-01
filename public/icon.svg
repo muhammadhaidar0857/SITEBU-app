@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <rect width="240" height="240" rx="46" fill="#FFFFFF" />
+  <rect x="8" y="8" width="224" height="224" rx="38" fill="none" stroke="#064E3B" stroke-opacity="0.2" stroke-width="6" />
+  <svg x="16" y="75" width="208" height="90" viewBox="18 8 212 74">
+    <!-- Huruf S -->
+    <text x="24" y="64" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="44" font-weight="900" fill="#064E3B">S</text>
+
+    <!-- Huruf I sebagai Batang Tebu Beruas -->
+    <!-- Daun -->
+    <path d="M68 30 C80 28, 86 20, 84 14 C76 16, 70 22, 68 30 Z" fill="#A3E635"/>
+    <!-- Ruas Atas -->
+    <rect x="60" y="29" width="11" height="15" rx="3" fill="#10B981"/>
+    <!-- Ruas Bawah -->
+    <rect x="60" y="49" width="11" height="15" rx="3" fill="#10B981"/>
+    <!-- Garis Tebang -->
+    <line x1="55" y1="46.5" x2="76" y2="46.5" stroke="#FBBF24" stroke-width="2.5" stroke-linecap="round"/>
+
+    <!-- Huruf TEBU -->
+    <text x="84" y="64" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="44" font-weight="900" letter-spacing="2" fill="#064E3B">TEBU</text>
+
+    <!-- Aksen Garis Digital Bawah -->
+    <line x1="26" y1="74" x2="210" y2="74" stroke="#38BDF8" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="216" cy="74" r="3.5" fill="#38BDF8"/>
+  </svg>
+</svg>
