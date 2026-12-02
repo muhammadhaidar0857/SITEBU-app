@@ -16,11 +16,13 @@ export interface AppGpsState {
   userLocation: AppGpsLocation | null;
   gpsHeading: number | null;
   gpsSpeed: number | null;
+  compassPermissionTick: number;
   showStartupPrompt: boolean;
   enableGps: (fromUserAction?: boolean) => void;
   disableGps: () => void;
   dismissStartupPrompt: () => void;
   clearGpsError: () => void;
+  requestCompassPermission: () => void;
 }
 
 function readStoredConsent(): GpsConsentChoice | null {
@@ -49,10 +51,34 @@ export function useAppGps(isAuthenticated: boolean): AppGpsState {
   const [userLocation, setUserLocation] = useState<AppGpsLocation | null>(null);
   const [gpsHeading, setGpsHeading] = useState<number | null>(null);
   const [gpsSpeed, setGpsSpeed] = useState<number | null>(null);
+  const [compassPermissionTick, setCompassPermissionTick] = useState(0);
   const [showStartupPrompt, setShowStartupPrompt] = useState(false);
 
   const watchIdRef = useRef<number | null>(null);
   const startupCheckedRef = useRef(false);
+  const compassPermRequestedRef = useRef(false);
+
+  const requestCompassPermission = useCallback(() => {
+    if (typeof window === 'undefined' || !('DeviceOrientationEvent' in window)) return;
+    const DeviceOrientationWithPerm = window.DeviceOrientationEvent as unknown as {
+      requestPermission?: () => Promise<'granted' | 'denied'>;
+    };
+    if (typeof DeviceOrientationWithPerm?.requestPermission !== 'function') return;
+    if (compassPermRequestedRef.current) return;
+    compassPermRequestedRef.current = true;
+
+    DeviceOrientationWithPerm.requestPermission()
+      .then((state) => {
+        if (state === 'granted') {
+          setCompassPermissionTick((prev) => prev + 1);
+        } else {
+          compassPermRequestedRef.current = false;
+        }
+      })
+      .catch(() => {
+        compassPermRequestedRef.current = false;
+      });
+  }, []);
 
   const stopWatch = useCallback(() => {
     if (
@@ -84,16 +110,7 @@ export function useAppGps(isAuthenticated: boolean): AppGpsState {
       if (fromUserAction) {
         writeStoredConsent('granted');
         // Pada iOS Safari 13+, izin sensor kompas harus diminta di dalam interaksi klik pengguna
-        if (typeof window !== 'undefined' && 'DeviceOrientationEvent' in window) {
-          const DeviceOrientationWithPerm = window.DeviceOrientationEvent as unknown as {
-            requestPermission?: () => Promise<'granted' | 'denied'>;
-          };
-          if (typeof DeviceOrientationWithPerm?.requestPermission === 'function') {
-            DeviceOrientationWithPerm.requestPermission().catch(() => {
-              // Abaikan jika tidak diizinkan; pelacakan GPS tetap berjalan
-            });
-          }
-        }
+        requestCompassPermission();
       }
 
       const handleGeoSuccess = (pos: GeolocationPosition) => {
@@ -182,7 +199,7 @@ export function useAppGps(isAuthenticated: boolean): AppGpsState {
         }
       );
     },
-    [stopWatch]
+    [stopWatch, requestCompassPermission]
   );
 
   const disableGps = useCallback(() => {
@@ -268,10 +285,12 @@ export function useAppGps(isAuthenticated: boolean): AppGpsState {
     userLocation,
     gpsHeading,
     gpsSpeed,
+    compassPermissionTick,
     showStartupPrompt,
     enableGps,
     disableGps,
     dismissStartupPrompt,
     clearGpsError,
+    requestCompassPermission,
   };
 }

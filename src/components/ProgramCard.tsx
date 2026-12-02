@@ -48,11 +48,7 @@ export const ProgramCard: React.FC<ProgramCardProps> = ({
     (effectiveRole === 'pengawas' ||
       effectiveRole === 'mandor' ||
       effectiveRole === 'admin');
-  const canEdit =
-    effectiveRole === 'admin' ||
-    ((effectiveRole === 'pengawas' || effectiveRole === 'mandor') &&
-      program.status === 'berjalan' &&
-      program.createdByUid === currentUserId);
+  const canEdit = effectiveRole === 'admin' || effectiveRole === 'staff';
   const canDelete = effectiveRole === 'admin';
 
   const containerStyle =

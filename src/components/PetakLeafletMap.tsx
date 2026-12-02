@@ -17,6 +17,8 @@ interface PetakLeafletMapProps {
   suppressInitialFit: boolean;
   gpsEnabled: boolean;
   userLocation: { lat: number; lng: number; accuracy: number } | null;
+  userConeContainerRef: React.MutableRefObject<HTMLDivElement | null>;
+  initialConeDeg: number | null;
   activeRoute: ActiveRouteState | null;
   isMapFullscreen: boolean;
   onMapReady: (actions: ActiveMapActions | null) => void;
@@ -77,6 +79,8 @@ export const PetakLeafletMap: React.FC<PetakLeafletMapProps> = ({
   suppressInitialFit,
   gpsEnabled,
   userLocation,
+  userConeContainerRef,
+  initialConeDeg,
   activeRoute,
   isMapFullscreen,
   onMapReady,
@@ -102,11 +106,13 @@ export const PetakLeafletMap: React.FC<PetakLeafletMapProps> = ({
   const onSelectPlotRef = useRef(onSelectPlot);
   const onViewportChangeRef = useRef(onViewportChange);
   const initialFitDoneRef = useRef(hasInitializedViewport);
+  const initialConeDegRef = useRef<number | null>(initialConeDeg);
 
   plotsRef.current = filteredPlots;
   selectedKeyRef.current = selectedBlokKey;
   onSelectPlotRef.current = onSelectPlot;
   onViewportChangeRef.current = onViewportChange;
+  initialConeDegRef.current = initialConeDeg;
 
   // Inisialisasi peta Leaflet dengan citra satelit ESRI World Imagery (100% gratis)
   // dan renderer L.canvas() bawaan Leaflet agar posisi titik terkunci presisi saat zoom
@@ -189,6 +195,7 @@ export const PetakLeafletMap: React.FC<PetakLeafletMapProps> = ({
       map.off('moveend', syncViewport);
       map.off('zoomend', syncViewport);
 
+      userConeContainerRef.current = null;
       userMarkerRef.current = null;
       userAccuracyCircleRef.current = null;
       plotMarkersMapRef.current.clear();
@@ -352,12 +359,13 @@ export const PetakLeafletMap: React.FC<PetakLeafletMapProps> = ({
     }
   }, [labeledPlots, selectedBlokKey]);
 
-  // Lingkaran akurasi GPS & penanda titik Posisi Anda (tanpa informasi kompas)
+  // Lingkaran akurasi GPS, titik Posisi Anda, dan kerucut penunjuk arah 60fps
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
 
     if (!gpsEnabled || !userLocation) {
+      userConeContainerRef.current = null;
       if (userAccuracyCircleRef.current) {
         userAccuracyCircleRef.current.remove();
         userAccuracyCircleRef.current = null;
@@ -388,19 +396,40 @@ export const PetakLeafletMap: React.FC<PetakLeafletMapProps> = ({
     }
 
     if (!userMarkerRef.current) {
+      const startDeg = initialConeDegRef.current;
+      const coneOpacity = startDeg !== null ? '1' : '0';
+      const coneTransform = startDeg !== null ? `rotate(${startDeg.toFixed(1)}deg)` : 'rotate(0deg)';
+
       const wrapperEl = document.createElement('div');
       wrapperEl.className = 'sitebu-user-heading-marker relative h-0 w-0';
       wrapperEl.innerHTML = `
         <div class="sitebu-map-tooltip absolute bottom-4 left-1/2 -translate-x-1/2">
           Posisi Anda
         </div>
-        <div class="relative h-[22px] w-[22px] -translate-x-1/2 -translate-y-1/2 pointer-events-none">
-          <svg width="22" height="22" viewBox="0 0 22 22" xmlns="http://www.w3.org/2000/svg" style="display:block;">
-            <circle cx="11" cy="11" r="10" fill="#ffffff" />
-            <circle cx="11" cy="11" r="7.2" fill="#0284C7" />
+        <div class="relative h-[88px] w-[88px] -translate-x-1/2 -translate-y-1/2 pointer-events-none">
+          <div
+            data-heading-cone="true"
+            style="position:absolute;inset:0;transform-origin:44px 44px;transform:${coneTransform};opacity:${coneOpacity};will-change:transform;transition:opacity 180ms ease-out;"
+          >
+            <svg width="88" height="88" viewBox="0 0 88 88" xmlns="http://www.w3.org/2000/svg" style="display:block;overflow:visible;">
+              <defs>
+                <radialGradient id="sitebu-heading-grad-leaflet" cx="44" cy="44" r="40" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#0284C7" stop-opacity="0.58" />
+                  <stop offset="55%" stop-color="#0EA5E9" stop-opacity="0.28" />
+                  <stop offset="100%" stop-color="#38BDF8" stop-opacity="0" />
+                </radialGradient>
+              </defs>
+              <path d="M 44 44 L 22 9 A 40 40 0 0 1 66 9 Z" fill="url(#sitebu-heading-grad-leaflet)" />
+              <path d="M 44 25 L 39 33 L 49 33 Z" fill="#0284C7" stroke="#FFFFFF" stroke-width="1.3" stroke-linejoin="round" />
+            </svg>
+          </div>
+          <svg width="88" height="88" viewBox="0 0 88 88" xmlns="http://www.w3.org/2000/svg" style="position:relative;display:block;">
+            <circle cx="44" cy="44" r="10" fill="#ffffff" />
+            <circle cx="44" cy="44" r="7.2" fill="#0284C7" />
           </svg>
         </div>
       `;
+      userConeContainerRef.current = wrapperEl;
 
       const icon = L.divIcon({
         className: 'sitebu-leaflet-user-icon',
@@ -415,9 +444,13 @@ export const PetakLeafletMap: React.FC<PetakLeafletMapProps> = ({
         zIndexOffset: 1000,
       }).addTo(map);
     } else {
+      const el = userMarkerRef.current.getElement();
+      if (el?.firstElementChild instanceof HTMLDivElement) {
+        userConeContainerRef.current = el.firstElementChild;
+      }
       userMarkerRef.current.setLatLng(latLng);
     }
-  }, [gpsEnabled, userLocation]);
+  }, [gpsEnabled, userLocation, userConeContainerRef]);
 
   // Gambar garis jalur jalan OSRM, garis titik-titik akses masuk petak, serta pin ujung jalan & target petak
   useEffect(() => {

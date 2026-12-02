@@ -7,6 +7,7 @@ import {
   Maximize2,
   Minimize2,
   Navigation,
+  RotateCw,
   Route,
   Search,
   X,
@@ -85,6 +86,85 @@ function formatDurationLabel(seconds: number): string {
   return mins > 0 ? `±${hours} jam ${mins} mnt` : `±${hours} jam`;
 }
 
+function normalizeHeadingDegrees(deg: number): number {
+  return ((deg % 360) + 360) % 360;
+}
+
+function getScreenOrientationAngle(): number {
+  if (typeof window === 'undefined') return 0;
+  const screenAngle = window.screen?.orientation?.angle;
+  if (typeof screenAngle === 'number' && Number.isFinite(screenAngle)) {
+    return screenAngle;
+  }
+  const legacyOrientation = (window as Window & { orientation?: number }).orientation;
+  return typeof legacyOrientation === 'number' && Number.isFinite(legacyOrientation)
+    ? legacyOrientation
+    : 0;
+}
+
+// Hitung azimuth kompas sejati untuk posisi ponsel datar maupun miring/tegak (alpha, beta, gamma)
+function computeTiltCompensatedHeading(
+  alphaDeg: number,
+  betaDeg: number | null,
+  gammaDeg: number | null,
+  screenAngleDeg: number
+): number {
+  const degToRad = Math.PI / 180;
+  const alpha = alphaDeg * degToRad;
+  const beta = (betaDeg ?? 0) * degToRad;
+  const gamma = (gammaDeg ?? 0) * degToRad;
+  const screenRad = screenAngleDeg * degToRad;
+
+  const cA = Math.cos(alpha);
+  const sA = Math.sin(alpha);
+  const cB = Math.cos(beta);
+  const sB = Math.sin(beta);
+  const cG = Math.cos(gamma);
+  const sG = Math.sin(gamma);
+
+  // Kolom rotasi W3C (ENU: Timur = E, Utara = N)
+  const col1E = cA * cG - sA * sB * sG;
+  const col1N = sA * cG + cA * sB * sG;
+  const col2E = -cB * sA;
+  const col2N = cA * cB;
+
+  // Vektor arah atas layar sesuai orientasi rotasi layar perangkat
+  const ux = Math.sin(screenRad);
+  const uy = Math.cos(screenRad);
+  const upE = ux * col1E + uy * col2E;
+  const upN = ux * col1N + uy * col2N;
+  const upLenSq = upE * upE + upN * upN;
+
+  // Vektor arah belakang ponsel (-Z) untuk dipakai saat ponsel dipegang hampir tegak lurus
+  const backE = -cA * sG - sA * sB * cG;
+  const backN = -sA * sG + cA * sB * cG;
+  const backLenSq = backE * backE + backN * backN;
+
+  let vx = upE;
+  let vy = upN;
+
+  if (upLenSq < 0.22 && backLenSq > 0.08) {
+    const upLen = Math.sqrt(Math.max(upLenSq, 1e-6));
+    const backLen = Math.sqrt(backLenSq);
+    const nUpE = upE / upLen;
+    const nUpN = upN / upLen;
+    const nBackE = backE / backLen;
+    const nBackN = backN / backLen;
+
+    if (upLenSq < 0.04) {
+      vx = nBackE;
+      vy = nBackN;
+    } else if (nUpE * nBackE + nUpN * nBackN >= 0) {
+      const wUp = Math.max(0, Math.min(1, (upLenSq - 0.04) / 0.18));
+      vx = wUp * nUpE + (1 - wUp) * nBackE;
+      vy = wUp * nUpN + (1 - wUp) * nBackN;
+    }
+  }
+
+  const heading = Math.atan2(vx, vy) * (180 / Math.PI);
+  return normalizeHeadingDegrees(heading);
+}
+
 export const PetakMapView: React.FC<PetakMapViewProps> = ({
   programs,
   now,
@@ -98,9 +178,13 @@ export const PetakMapView: React.FC<PetakMapViewProps> = ({
     gpsLoading,
     gpsError,
     userLocation,
+    gpsHeading,
+    gpsSpeed,
+    compassPermissionTick,
     enableGps,
     disableGps,
     clearGpsError,
+    requestCompassPermission,
   } = appGps;
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -108,6 +192,7 @@ export const PetakMapView: React.FC<PetakMapViewProps> = ({
   const [selectedBlokKey, setSelectedBlokKey] = useState<string | null>(null);
   const [isMapFullscreen, setIsMapFullscreen] = useState(false);
   const [leafletMapReady, setLeafletMapReady] = useState(false);
+  const [compassFlipped180, setCompassFlipped180] = useState(true);
   const [activeRouteTargetKey, setActiveRouteTargetKey] = useState<string | null>(null);
   const [routeLoading, setRouteLoading] = useState(false);
   const [routeError, setRouteError] = useState<string | null>(null);
@@ -130,6 +215,33 @@ export const PetakMapView: React.FC<PetakMapViewProps> = ({
   const lastAutoSearchBlokRef = useRef<string | null>(null);
   const lastRouteOriginRef = useRef<{ lat: number; lng: number; targetKey: string } | null>(null);
   const routeRequestIdRef = useRef<number>(0);
+
+  // Ref orientasi arah perangkat & penunjuk arah 60fps pada marker Posisi Anda
+  const userConeContainerRef = useRef<HTMLDivElement | null>(null);
+  const rawHeadingRef = useRef<number | null>(null);
+  const targetHeadingRef = useRef<number | null>(null);
+  const renderedAngleRef = useRef<number | null>(null);
+  const compassFlipped180Ref = useRef<boolean>(true);
+  const relativeCompassOffsetRef = useRef<number | null>(null);
+  const lastRelativeAlphaHeadingRef = useRef<number | null>(null);
+  const lastGpsTravelHeadingRef = useRef<number | null>(null);
+  const lastCompassUpdateMsRef = useRef<number>(0);
+  const syncConeImmediateRef = useRef<(() => void) | null>(null);
+
+  const handleToggleCompass180 = useCallback(() => {
+    requestCompassPermission();
+    setCompassFlipped180((prev) => {
+      const next = !prev;
+      compassFlipped180Ref.current = next;
+      if (rawHeadingRef.current !== null) {
+        targetHeadingRef.current = normalizeHeadingDegrees(
+          rawHeadingRef.current + (next ? 180 : 0)
+        );
+        syncConeImmediateRef.current?.();
+      }
+      return next;
+    });
+  }, [requestCompassPermission]);
 
   const handleLeafletMapReady = useCallback((actions: ActiveMapActions | null) => {
     leafletActionsRef.current = actions;
@@ -159,9 +271,17 @@ export const PetakMapView: React.FC<PetakMapViewProps> = ({
     setRouteLoading(false);
     setRouteError(null);
     lastRouteOriginRef.current = null;
+    rawHeadingRef.current = null;
+    targetHeadingRef.current = null;
+    renderedAngleRef.current = null;
+    relativeCompassOffsetRef.current = null;
+    lastRelativeAlphaHeadingRef.current = null;
+    lastGpsTravelHeadingRef.current = null;
+    lastCompassUpdateMsRef.current = 0;
   }, [disableGps]);
 
   const handleFocusUserLocation = () => {
+    requestCompassPermission();
     const actions = leafletActionsRef.current;
     if (!userLocation || !actions) return;
     suppressAutoUserCenterRef.current = false;
@@ -186,6 +306,310 @@ export const PetakMapView: React.FC<PetakMapViewProps> = ({
     hasCenteredUserRef.current = true;
     actions.panToAndZoom(userLocation.lat, userLocation.lng, 15);
   }, [gpsEnabled, userLocation, leafletMapReady, focusedPetakNo]);
+
+  // Sinkronkan arah GPS (saat pengguna bergerak) ke penunjuk arah & kalibrasi sensor relatif
+  useEffect(() => {
+    if (!gpsEnabled || gpsHeading === null || !Number.isFinite(gpsHeading)) return;
+    const normalizedGps = normalizeHeadingDegrees(gpsHeading);
+    const movingFastEnough = gpsSpeed === null || gpsSpeed >= 0.5;
+    if (movingFastEnough) {
+      lastGpsTravelHeadingRef.current = normalizedGps;
+      if (lastRelativeAlphaHeadingRef.current !== null) {
+        relativeCompassOffsetRef.current = normalizeHeadingDegrees(
+          normalizedGps - lastRelativeAlphaHeadingRef.current
+        );
+      }
+      if (Date.now() - lastCompassUpdateMsRef.current > 2000) {
+        rawHeadingRef.current = normalizedGps;
+        targetHeadingRef.current = normalizeHeadingDegrees(
+          normalizedGps + (compassFlipped180Ref.current ? 180 : 0)
+        );
+        syncConeImmediateRef.current?.();
+      }
+    }
+  }, [gpsEnabled, gpsHeading, gpsSpeed]);
+
+  // Baca sensor orientasi perangkat secara langsung pada 60fps dengan respons tinggi
+  useEffect(() => {
+    if (!gpsEnabled || typeof window === 'undefined') {
+      rawHeadingRef.current = null;
+      targetHeadingRef.current = null;
+      renderedAngleRef.current = null;
+      return;
+    }
+
+    let isActive = true;
+    let rafId: number | null = null;
+    let lastFrameTime = performance.now();
+    let hasAbsoluteEvent = false;
+    let lastAbsoluteEventMs = 0;
+    let lastSensorFusionMs = 0;
+    let cachedConeEl: HTMLDivElement | null = null;
+    let orientationSensor: {
+      quaternion?: [number, number, number, number];
+      populateMatrix?: (target: Float32Array) => void;
+      start: () => void;
+      stop: () => void;
+      addEventListener: (type: string, listener: EventListener) => void;
+      removeEventListener: (type: string, listener: EventListener) => void;
+    } | null = null;
+
+    const getConeElement = (): HTMLDivElement | null => {
+      if (cachedConeEl && cachedConeEl.isConnected) return cachedConeEl;
+      const wrapper = userConeContainerRef.current;
+      if (!wrapper) return null;
+      cachedConeEl = wrapper.querySelector<HTMLDivElement>('[data-heading-cone="true"]');
+      return cachedConeEl;
+    };
+
+    const applyConeRotation = (nowMs: number) => {
+      const target = targetHeadingRef.current;
+      const coneEl = getConeElement();
+      if (!coneEl || target === null) return false;
+
+      const dtSeconds = Math.min(Math.max((nowMs - lastFrameTime) / 1000, 0.004), 0.05);
+      lastFrameTime = nowMs;
+
+      let current = renderedAngleRef.current;
+      let needsAnotherFrame = false;
+
+      if (current === null) {
+        current = target;
+      } else {
+        const shortestDelta = ((target - current + 540) % 360) - 180;
+        if (Math.abs(shortestDelta) <= 0.25) {
+          current = target;
+        } else {
+          // Respons cepat (~90% tercapai dalam ~40ms) tanpa terasa patah
+          const alpha = Math.min(1, 1 - Math.exp(-52 * dtSeconds));
+          current += shortestDelta * alpha;
+          needsAnotherFrame = true;
+        }
+      }
+
+      renderedAngleRef.current = current;
+      coneEl.style.transform = `rotate(${current.toFixed(1)}deg)`;
+      if (coneEl.style.opacity !== '1') {
+        coneEl.style.opacity = '1';
+      }
+      return needsAnotherFrame;
+    };
+
+    const scheduleConeTick = () => {
+      if (!isActive || rafId !== null) return;
+      lastFrameTime = performance.now();
+      const step = (frameNow: number) => {
+        rafId = null;
+        if (!isActive) return;
+        if (applyConeRotation(frameNow)) {
+          rafId = window.requestAnimationFrame(step);
+        }
+      };
+      rafId = window.requestAnimationFrame(step);
+    };
+
+    const pushRawHeading = (rawDeg: number, fromCompassSensor: boolean) => {
+      if (!isActive || !Number.isFinite(rawDeg)) return;
+      const cleanRaw = normalizeHeadingDegrees(rawDeg);
+      if (fromCompassSensor) {
+        lastCompassUpdateMsRef.current = Date.now();
+      }
+      rawHeadingRef.current = cleanRaw;
+      targetHeadingRef.current = normalizeHeadingDegrees(
+        cleanRaw + (compassFlipped180Ref.current ? 180 : 0)
+      );
+
+      // Terapkan langsung pada frame ini agar gerakan kompas terasa seketika
+      if (applyConeRotation(performance.now())) {
+        scheduleConeTick();
+      }
+    };
+
+    syncConeImmediateRef.current = () => {
+      if (!isActive) return;
+      if (applyConeRotation(performance.now())) {
+        scheduleConeTick();
+      }
+    };
+
+    // Sinkronkan cepat jika marker GPS baru muncul setelah arah sudah terbaca
+    const initPollId = window.setInterval(() => {
+      if (!isActive) return;
+      if (targetHeadingRef.current !== null && getConeElement()) {
+        if (applyConeRotation(performance.now())) {
+          scheduleConeTick();
+        }
+        window.clearInterval(initPollId);
+      }
+    }, 120);
+
+    // 1. Prioritaskan AbsoluteOrientationSensor (60Hz sensor fusion terkalibrasi di Android Chrome)
+    type OrientationSensorCtor = new (opts: {
+      frequency: number;
+      referenceFrame: 'screen' | 'device';
+    }) => NonNullable<typeof orientationSensor>;
+
+    const SensorCtor = (
+      window as unknown as { AbsoluteOrientationSensor?: OrientationSensorCtor }
+    ).AbsoluteOrientationSensor;
+
+    let sensorMatrix: Float32Array | null = null;
+    const handleSensorReading = () => {
+      if (!orientationSensor) return;
+      let r12: number;
+      let r22: number;
+      let r13: number;
+      let r23: number;
+
+      if (typeof orientationSensor.populateMatrix === 'function') {
+        if (!sensorMatrix) sensorMatrix = new Float32Array(16);
+        orientationSensor.populateMatrix(sensorMatrix);
+        r12 = sensorMatrix[4];
+        r22 = sensorMatrix[5];
+        r13 = sensorMatrix[8];
+        r23 = sensorMatrix[9];
+      } else if (orientationSensor.quaternion) {
+        const [x, y, z, w] = orientationSensor.quaternion;
+        r12 = 2 * (x * y - w * z);
+        r22 = 1 - 2 * (x * x + z * z);
+        r13 = 2 * (x * z + w * y);
+        r23 = 2 * (y * z - w * x);
+      } else {
+        return;
+      }
+
+      const upLenSq = r12 * r12 + r22 * r22;
+      const backE = -r13;
+      const backN = -r23;
+      const backLenSq = backE * backE + backN * backN;
+
+      let vx = r12;
+      let vy = r22;
+
+      if (upLenSq < 0.22 && backLenSq > 0.08) {
+        const upLen = Math.sqrt(Math.max(upLenSq, 1e-6));
+        const backLen = Math.sqrt(backLenSq);
+        const nUpE = r12 / upLen;
+        const nUpN = r22 / upLen;
+        const nBackE = backE / backLen;
+        const nBackN = backN / backLen;
+
+        if (upLenSq < 0.04) {
+          vx = nBackE;
+          vy = nBackN;
+        } else if (nUpE * nBackE + nUpN * nBackN >= 0) {
+          const wUp = Math.max(0, Math.min(1, (upLenSq - 0.04) / 0.18));
+          vx = wUp * nUpE + (1 - wUp) * nBackE;
+          vy = wUp * nUpN + (1 - wUp) * nBackN;
+        }
+      }
+
+      const headingDeg = normalizeHeadingDegrees(Math.atan2(vx, vy) * (180 / Math.PI));
+      const nowMs = Date.now();
+      lastSensorFusionMs = nowMs;
+      lastAbsoluteEventMs = nowMs;
+      hasAbsoluteEvent = true;
+      pushRawHeading(headingDeg, true);
+    };
+
+    if (typeof SensorCtor === 'function') {
+      try {
+        orientationSensor = new SensorCtor({
+          frequency: 60,
+          referenceFrame: 'screen',
+        });
+        orientationSensor.addEventListener('reading', handleSensorReading);
+        orientationSensor.addEventListener('error', () => {
+          orientationSensor = null;
+        });
+        orientationSensor.start();
+      } catch {
+        orientationSensor = null;
+      }
+    }
+
+    // 2. Fallback event deviceorientationabsolute & deviceorientation (termasuk iOS webkitCompassHeading)
+    const handleOrientation = (event: DeviceOrientationEvent, isAbsoluteSource: boolean) => {
+      const nowMs = Date.now();
+
+      // Hindari tabrakan data jika AbsoluteOrientationSensor baru saja aktif memberi bacaan segar
+      if (nowMs - lastSensorFusionMs < 250) {
+        return;
+      }
+
+      const webkitHeading = (
+        event as DeviceOrientationEvent & { webkitCompassHeading?: number }
+      ).webkitCompassHeading;
+
+      if (typeof webkitHeading === 'number' && Number.isFinite(webkitHeading)) {
+        hasAbsoluteEvent = true;
+        lastAbsoluteEventMs = nowMs;
+        pushRawHeading(webkitHeading, true);
+        return;
+      }
+
+      if (event.alpha === null || !Number.isFinite(event.alpha)) return;
+
+      const screenAngle = getScreenOrientationAngle();
+      const tiltedHeading = computeTiltCompensatedHeading(
+        event.alpha,
+        event.beta,
+        event.gamma,
+        screenAngle
+      );
+
+      if (isAbsoluteSource || event.absolute) {
+        hasAbsoluteEvent = true;
+        lastAbsoluteEventMs = nowMs;
+        if (lastRelativeAlphaHeadingRef.current !== null) {
+          relativeCompassOffsetRef.current = normalizeHeadingDegrees(
+            tiltedHeading - lastRelativeAlphaHeadingRef.current
+          );
+        }
+        pushRawHeading(tiltedHeading, true);
+      } else {
+        lastRelativeAlphaHeadingRef.current = tiltedHeading;
+        // Gunakan gyro relatif 60Hz saat sumber absolut belum tersedia atau terkalibrasi di sela jeda magnetometer (>35ms)
+        const canBridgeWithCalibratedGyro =
+          relativeCompassOffsetRef.current !== null && nowMs - lastAbsoluteEventMs > 35;
+        if (!hasAbsoluteEvent || nowMs - lastAbsoluteEventMs > 180 || canBridgeWithCalibratedGyro) {
+          if (
+            relativeCompassOffsetRef.current === null &&
+            lastGpsTravelHeadingRef.current !== null
+          ) {
+            relativeCompassOffsetRef.current = normalizeHeadingDegrees(
+              lastGpsTravelHeadingRef.current - tiltedHeading
+            );
+          }
+          const offset = relativeCompassOffsetRef.current ?? 0;
+          pushRawHeading(normalizeHeadingDegrees(tiltedHeading + offset), true);
+        }
+      }
+    };
+
+    const onAbsolute = (e: Event) => handleOrientation(e as DeviceOrientationEvent, true);
+    const onRelative = (e: Event) => handleOrientation(e as DeviceOrientationEvent, false);
+
+    window.addEventListener('deviceorientationabsolute', onAbsolute, true);
+    window.addEventListener('deviceorientation', onRelative, true);
+
+    return () => {
+      isActive = false;
+      syncConeImmediateRef.current = null;
+      window.clearInterval(initPollId);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      if (orientationSensor) {
+        try {
+          orientationSensor.removeEventListener('reading', handleSensorReading);
+          orientationSensor.stop();
+        } catch {
+          // Abaikan error saat stop sensor
+        }
+      }
+      window.removeEventListener('deviceorientationabsolute', onAbsolute, true);
+      window.removeEventListener('deviceorientation', onRelative, true);
+    };
+  }, [gpsEnabled, compassPermissionTick]);
 
   // Kelola mode layar penuh peta (overflow body dan tombol Escape)
   useEffect(() => {
@@ -664,15 +1088,35 @@ export const PetakMapView: React.FC<PetakMapViewProps> = ({
                 <span>{gpsLoading ? 'Mencari Lokasi...' : 'Lacak Posisi Anda'}</span>
               </button>
             ) : (
-              <button
-                type="button"
-                onClick={handleDisableGps}
-                aria-label="Matikan Pelacakan Posisi"
-                title="Matikan Pelacakan Posisi"
-                className="min-h-[38px] min-w-[38px] sm:min-h-[42px] sm:min-w-[42px] inline-flex items-center justify-center rounded-xl border-2 border-slate-300 bg-white text-slate-800 hover:border-slate-900 cursor-pointer"
-              >
-                <LocateOff className="h-4 w-4 shrink-0" />
-              </button>
+              <div className="flex items-center gap-1.5">
+                {userLocation && (
+                  <button
+                    type="button"
+                    onClick={handleToggleCompass180}
+                    aria-pressed={compassFlipped180}
+                    aria-label="Balikkan penunjuk arah 180 derajat"
+                    title="Balikkan penunjuk arah 180°"
+                    className={`min-h-[38px] sm:min-h-[42px] inline-flex items-center gap-1 rounded-xl border-2 px-2.5 py-1.5 text-xs sm:text-sm font-extrabold whitespace-nowrap cursor-pointer transition-colors ${
+                      compassFlipped180
+                        ? 'border-sky-800 bg-sky-700 text-white hover:bg-sky-800'
+                        : 'border-slate-300 bg-white text-slate-800 hover:border-slate-900'
+                    }`}
+                  >
+                    <RotateCw className="h-4 w-4 shrink-0" />
+                    <span>180°</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleDisableGps}
+                  aria-label="Matikan Pelacakan Posisi"
+                  title="Matikan Pelacakan Posisi"
+                  className="min-h-[38px] min-w-[38px] sm:min-h-[42px] sm:min-w-[42px] inline-flex items-center justify-center rounded-xl border-2 border-slate-300 bg-white text-slate-800 hover:border-slate-900 cursor-pointer"
+                >
+                  <LocateOff className="h-4 w-4 shrink-0" />
+                </button>
+              </div>
             )}
           </div>
         </div>
@@ -789,15 +1233,35 @@ export const PetakMapView: React.FC<PetakMapViewProps> = ({
                   <span>{gpsLoading ? 'Mencari...' : 'Lacak Posisi Anda'}</span>
                 </button>
               ) : (
-                <button
-                  type="button"
-                  onClick={handleDisableGps}
-                  aria-label="Matikan Pelacakan Posisi"
-                  title="Matikan Pelacakan Posisi"
-                  className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg border-2 border-slate-300 bg-white text-slate-800 hover:border-slate-900 cursor-pointer"
-                >
-                  <LocateOff className="h-3.5 w-3.5 shrink-0" />
-                </button>
+                <div className="flex items-center gap-1.5">
+                  {userLocation && (
+                    <button
+                      type="button"
+                      onClick={handleToggleCompass180}
+                      aria-pressed={compassFlipped180}
+                      aria-label="Balikkan penunjuk arah 180 derajat"
+                      title="Balikkan penunjuk arah 180°"
+                      className={`min-h-[36px] inline-flex items-center gap-1 rounded-lg border-2 px-2 py-1 text-xs font-extrabold whitespace-nowrap cursor-pointer transition-colors ${
+                        compassFlipped180
+                          ? 'border-sky-800 bg-sky-700 text-white hover:bg-sky-800'
+                          : 'border-slate-300 bg-white text-slate-800 hover:border-slate-900'
+                      }`}
+                    >
+                      <RotateCw className="h-3.5 w-3.5 shrink-0" />
+                      <span>180°</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleDisableGps}
+                    aria-label="Matikan Pelacakan Posisi"
+                    title="Matikan Pelacakan Posisi"
+                    className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg border-2 border-slate-300 bg-white text-slate-800 hover:border-slate-900 cursor-pointer"
+                  >
+                    <LocateOff className="h-3.5 w-3.5 shrink-0" />
+                  </button>
+                </div>
               )}
             </div>
 
@@ -827,6 +1291,11 @@ export const PetakMapView: React.FC<PetakMapViewProps> = ({
 
         <div
           data-no-pull-refresh="true"
+          onPointerDown={() => {
+            if (gpsEnabled) {
+              requestCompassPermission();
+            }
+          }}
           className={
             isMapFullscreen
               ? 'relative isolate z-0 w-full flex-1 min-h-0'
@@ -843,6 +1312,8 @@ export const PetakMapView: React.FC<PetakMapViewProps> = ({
             )}
             gpsEnabled={gpsEnabled}
             userLocation={userLocation}
+            userConeContainerRef={userConeContainerRef}
+            initialConeDeg={targetHeadingRef.current}
             activeRoute={activeRoute}
             isMapFullscreen={isMapFullscreen}
             onMapReady={handleLeafletMapReady}

@@ -512,7 +512,9 @@ function MainApp() {
     catatan?: string;
     status?: ProgramStatus;
   }) => {
-    if (!firebaseUser || !editingProgram) return;
+    if (!firebaseUser || !editingProgram || (effectiveRole !== 'admin' && effectiveRole !== 'staff')) {
+      return;
+    }
     const res = await updateHarvestProgram(editingProgram.id, values, {
       uid: firebaseUser.uid,
       displayName: resolvedWorkerName,
@@ -631,6 +633,8 @@ function MainApp() {
           canChangePin={canChangePin}
           onOpenChangePin={() => setIsChangePinOpen(true)}
           onSignOut={handleSignOut}
+          isSimulatingRole={actualRole === 'admin' && simulatedRole !== null}
+          onExitSimulation={() => setSimulatedRole(null)}
         />
       </div>
 
@@ -660,74 +664,76 @@ function MainApp() {
       )}
 
       <main className="mx-auto max-w-7xl px-4 sm:px-6 pt-5 space-y-6 print:max-w-none print:px-0 print:pt-0 print:space-y-0">
-        {/* Bar Identitas Pengguna, Tombol Install Mobile & Pengalih Simulasi Role (khusus Admin) */}
-        <section className="print:hidden flex flex-col lg:flex-row lg:items-center justify-between gap-4 rounded-2xl border-2 border-slate-900 bg-white p-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <p className="text-xs font-bold text-slate-600">
-                Petugas Aktif · Role:{' '}
-                <span className="font-extrabold text-emerald-800 uppercase">
-                  {effectiveRole}
-                </span>
-              </p>
-              <h1 className="text-lg sm:text-xl font-extrabold text-slate-950">
-                {displayName}
-              </h1>
-            </div>
-            <div className="sm:hidden">
-              <PWAInstallButton />
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            {actualRole === 'admin' && (
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1 text-xs font-extrabold text-slate-700">
-                  <Shield className="h-4 w-4 text-emerald-800" />
-                  <span>Tampilan Role:</span>
-                </span>
-                <div className="inline-flex flex-wrap rounded-xl border border-slate-300 bg-slate-100 p-1">
-                  {(['admin', 'pengawas', 'mandor', 'staff'] as UserRole[]).map((roleItem) => (
-                    <button
-                      key={roleItem}
-                      type="button"
-                      onClick={() => setSimulatedRole(roleItem === 'admin' ? null : roleItem)}
-                      className={`min-h-[38px] rounded-lg px-3 py-1 text-xs font-extrabold capitalize cursor-pointer transition-colors ${
-                        effectiveRole === roleItem
-                          ? 'bg-slate-950 text-white'
-                          : 'text-slate-700 hover:bg-white'
-                      }`}
-                    >
-                      {roleItem}
-                    </button>
-                  ))}
-                </div>
+        {/* Bar Identitas Pengguna, Tombol Install Mobile & Pengalih Simulasi Role (dihilangkan untuk Pengawas & Mandor) */}
+        {effectiveRole !== 'pengawas' && effectiveRole !== 'mandor' && (
+          <section className="print:hidden flex flex-col lg:flex-row lg:items-center justify-between gap-4 rounded-2xl border-2 border-slate-900 bg-white p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-bold text-slate-600">
+                  Petugas Aktif · Role:{' '}
+                  <span className="font-extrabold text-emerald-800 uppercase">
+                    {effectiveRole}
+                  </span>
+                </p>
+                <h1 className="text-lg sm:text-xl font-extrabold text-slate-950">
+                  {displayName}
+                </h1>
               </div>
-            )}
+              <div className="sm:hidden">
+                <PWAInstallButton />
+              </div>
+            </div>
 
-            {canInput && notifPermission === 'default' && (
-              <button
-                type="button"
-                onClick={handleEnableNotifications}
-                className="min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl border-2 border-amber-800 bg-amber-100 px-3.5 py-2.5 text-xs sm:text-sm font-extrabold text-slate-950 hover:bg-amber-200 cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <BellRing className="h-4 w-4 text-amber-900 shrink-0" />
-                <span>Aktifkan Notifikasi &gt; 36 Jam</span>
-              </button>
-            )}
+            <div className="flex flex-wrap items-center gap-3">
+              {actualRole === 'admin' && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1 text-xs font-extrabold text-slate-700">
+                    <Shield className="h-4 w-4 text-emerald-800" />
+                    <span>Tampilan Role:</span>
+                  </span>
+                  <div className="inline-flex flex-wrap rounded-xl border border-slate-300 bg-slate-100 p-1">
+                    {(['admin', 'pengawas', 'mandor', 'staff'] as UserRole[]).map((roleItem) => (
+                      <button
+                        key={roleItem}
+                        type="button"
+                        onClick={() => setSimulatedRole(roleItem === 'admin' ? null : roleItem)}
+                        className={`min-h-[38px] rounded-lg px-3 py-1 text-xs font-extrabold capitalize cursor-pointer transition-colors ${
+                          effectiveRole === roleItem
+                            ? 'bg-slate-950 text-white'
+                            : 'text-slate-700 hover:bg-white'
+                        }`}
+                      >
+                        {roleItem}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
-            {canInput && activeTab !== 'input' && (
-              <button
-                type="button"
-                onClick={() => setActiveTab('input')}
-                className="min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-extrabold text-white hover:bg-emerald-800 cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Plus className="h-5 w-5" />
-                <span>Input Tebang</span>
-              </button>
-            )}
-          </div>
-        </section>
+              {canInput && notifPermission === 'default' && (
+                <button
+                  type="button"
+                  onClick={handleEnableNotifications}
+                  className="min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl border-2 border-amber-800 bg-amber-100 px-3.5 py-2.5 text-xs sm:text-sm font-extrabold text-slate-950 hover:bg-amber-200 cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <BellRing className="h-4 w-4 text-amber-900 shrink-0" />
+                  <span>Aktifkan Notifikasi &gt; 36 Jam</span>
+                </button>
+              )}
+
+              {canInput && activeTab !== 'input' && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('input')}
+                  className="min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-extrabold text-white hover:bg-emerald-800 cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Plus className="h-5 w-5" />
+                  <span>Input Tebang</span>
+                </button>
+              )}
+            </div>
+          </section>
+        )}
 
         {/* Peringatan Offline Persisten saat tidak ada sinyal */}
         {!isOnline && (
@@ -1017,7 +1023,11 @@ function MainApp() {
                   currentUserId={firebaseUser.uid}
                   now={now}
                   onComplete={handleCompleteProgram}
-                  onEdit={(p) => setEditingProgram(p)}
+                  onEdit={
+                    effectiveRole === 'admin' || effectiveRole === 'staff'
+                      ? (p) => setEditingProgram(p)
+                      : undefined
+                  }
                   onDelete={
                     actualRole === 'admin' && effectiveRole === 'admin'
                       ? (p) => {
@@ -1106,8 +1116,8 @@ function MainApp() {
         )}
       </main>
 
-      {/* Modal Edit Program Tebang */}
-      {editingProgram && (
+      {/* Modal Edit Program Tebang (Khusus Admin & Staff) */}
+      {editingProgram && (effectiveRole === 'admin' || effectiveRole === 'staff') && (
         <div className="fixed inset-0 z-[60] overflow-y-auto bg-slate-950/70 p-4 flex items-start sm:items-center justify-center">
           <div className="w-full max-w-2xl my-6">
             <ProgramFormView

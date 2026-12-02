@@ -782,10 +782,7 @@ export const PetakMonitoringView: React.FC<PetakMonitoringViewProps> = ({
                             effectiveRole === 'mandor' ||
                             effectiveRole === 'admin');
                         const canEdit =
-                          effectiveRole === 'admin' ||
-                          ((effectiveRole === 'pengawas' || effectiveRole === 'mandor') &&
-                            program.status === 'berjalan' &&
-                            program.createdByUid === currentUserId);
+                          effectiveRole === 'admin' || effectiveRole === 'staff';
                         const canDelete = effectiveRole === 'admin';
 
                         return (

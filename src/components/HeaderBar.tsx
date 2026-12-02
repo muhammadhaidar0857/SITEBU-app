@@ -4,6 +4,7 @@ import {
   CloudUpload,
   KeyRound,
   LogOut,
+  Shield,
   Wifi,
   WifiOff,
 } from 'lucide-react';
@@ -23,6 +24,8 @@ interface HeaderBarProps {
   canChangePin: boolean;
   onOpenChangePin: () => void;
   onSignOut: () => void;
+  isSimulatingRole?: boolean;
+  onExitSimulation?: () => void;
 }
 
 export const HeaderBar: React.FC<HeaderBarProps> = ({
@@ -35,6 +38,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   canChangePin,
   onOpenChangePin,
   onSignOut,
+  isSimulatingRole = false,
+  onExitSimulation,
 }) => {
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const profileMenuRef = useRef<HTMLDivElement | null>(null);
@@ -151,8 +156,20 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           )}
         </nav>
 
-        {/* Zona 3: Menu Profil + Status Koneksi + PWA Install + Keluar */}
+        {/* Zona 3: Menu Profil + Tombol Keluar Simulasi + Status Koneksi + PWA Install + Keluar */}
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          {isSimulatingRole && onExitSimulation && (
+            <button
+              type="button"
+              onClick={onExitSimulation}
+              title="Kembali ke Tampilan Role Admin"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border-2 border-slate-900 bg-amber-100 px-2.5 sm:px-3 py-1.5 text-xs font-extrabold text-slate-950 hover:bg-amber-200 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Shield className="h-3.5 w-3.5 text-emerald-800 shrink-0" />
+              <span className="sm:hidden">Admin</span>
+              <span className="hidden sm:inline">Mode Admin</span>
+            </button>
+          )}
           {canChangePin ? (
             <div ref={profileMenuRef} className="hidden sm:block relative">
               <button

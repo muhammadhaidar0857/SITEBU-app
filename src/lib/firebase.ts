@@ -154,7 +154,10 @@ service cloud.firestore {
     }
     match /harvest_programs/{programId} {
       allow read: if request.auth != null;
-      allow create, update: if hasAnyRole(['pengawas', 'Pengawas', 'PENGAWAS', 'mandor', 'Mandor', 'MANDOR', 'admin', 'Admin', 'ADMIN']);
+      allow create: if hasAnyRole(['pengawas', 'Pengawas', 'PENGAWAS', 'mandor', 'Mandor', 'MANDOR', 'admin', 'Admin', 'ADMIN']);
+      allow update: if isAdmin() ||
+        (hasAnyRole(['staff', 'Staff', 'STAFF']) && request.resource.data.status == resource.data.status && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['namaRombongan', 'vendor', 'nomorPetak', 'kodeAncakan', 'tanggalMulai', 'catatan', 'updatedAt'])) ||
+        (hasAnyRole(['pengawas', 'Pengawas', 'PENGAWAS', 'mandor', 'Mandor', 'MANDOR']) && resource.data.status == 'berjalan' && request.resource.data.status == 'selesai' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'completedByUid', 'completedByName', 'completedAt', 'updatedAt']));
       allow delete: if isAdmin();
     }
   }
