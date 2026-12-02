@@ -10,6 +10,8 @@
     font-family: var(--font-sans);
     -webkit-tap-highlight-color: transparent;
     overscroll-behavior-y: contain;
+    touch-action: pan-x pan-y;
+    -webkit-text-size-adjust: 100%;
   }
 
   body {
@@ -17,6 +19,7 @@
     color: #09090b;
     overflow-x: hidden;
     overscroll-behavior-y: contain;
+    touch-action: pan-x pan-y;
   }
 }
 
@@ -29,7 +32,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Label petak pada peta Google Maps agar tetap tajam di atas citra satelit */
+/* Label petak pada peta Leaflet agar tetap tajam di atas citra satelit */
 .sitebu-map-tooltip {
   background-color: #ffffff;
   border: 2px solid #0f172a;
@@ -47,6 +50,17 @@
 .sitebu-user-heading-marker,
 .sitebu-user-heading-marker * {
   pointer-events: none !important;
+}
+
+.sitebu-leaflet-plot-icon,
+.sitebu-leaflet-user-icon {
+  background: transparent !important;
+  border: none !important;
+}
+
+.leaflet-container {
+  font-family: var(--font-sans);
+  touch-action: none;
 }
 
 @media print {

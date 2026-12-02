@@ -2,25 +2,31 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
-import {defineConfig, loadEnv} from 'vite';
+import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
-export default defineConfig(({mode}) => {
-  const env = loadEnv(mode, '.', '');
-  const googleMapsApiKey =
-    process.env.VITE_GOOGLE_MAPS_API_KEY ||
-    env.VITE_GOOGLE_MAPS_API_KEY ||
-    process.env.GOOGLE_MAPS_API_KEY ||
-    env.GOOGLE_MAPS_API_KEY ||
-    '';
-
+export default defineConfig(() => {
   return {
-    define: {
-      'import.meta.env.VITE_GOOGLE_MAPS_API_KEY': JSON.stringify(googleMapsApiKey),
-    },
     plugins: [
       react(),
       tailwindcss(),
+      {
+        name: 'sitebu-disable-pwa-dev-hmr-bridge',
+        apply: 'serve',
+        enforce: 'pre',
+        resolveId(id: string) {
+          if (id === '/@vite-plugin-pwa/pwa-entry-point-loaded') {
+            return '\0sitebu:noop-pwa-dev-sw';
+          }
+          return undefined;
+        },
+        load(id: string) {
+          if (id === '\0sitebu:noop-pwa-dev-sw') {
+            return 'export default function registerDevSW() {}';
+          }
+          return undefined;
+        },
+      },
       VitePWA({
         registerType: 'autoUpdate',
         manifestFilename: 'manifest.json',

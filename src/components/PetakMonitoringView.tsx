@@ -618,135 +618,110 @@ export const PetakMonitoringView: React.FC<PetakMonitoringViewProps> = ({
       )}
 
       {/* Modal / Drawer Detail Petak -> List Nama Vendor -> Tombol Lihat Rombongan */}
-      {selectedPetak && (
-        <div
-          className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/75 p-3 sm:p-6 flex items-start sm:items-center justify-center"
-          onClick={closePetakModal}
-        >
+      {selectedPetak && (() => {
+        const headerStyle = getStageStyles(selectedPetak.worstStage).detailHeader;
+        const selectedMapPlot = DIVISI3_MAP_PLOTS_BY_NO_BLOK.get(
+          normalizeNoBlok(selectedPetak.nomorPetak)
+        );
+        return (
           <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="detail-petak-title"
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-3xl my-4 rounded-2xl border-2 border-slate-900 bg-white overflow-hidden shadow-2xl"
+            className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/75 p-3 sm:p-6 flex items-start sm:items-center justify-center"
+            onClick={closePetakModal}
           >
-            {/* Header Detail Petak */}
-            {(() => {
-              const headerStyle = getStageStyles(selectedPetak.worstStage).detailHeader;
-              return (
-                <div className={`px-5 py-4 flex items-start justify-between gap-4 ${headerStyle}`}>
-                  <div className="min-w-0">
-                    <p className="text-xs font-extrabold uppercase tracking-wide opacity-90">
-                      Detail Petak {filterTab === 'selesai' ? 'Selesai' : 'Sedang Ditebang'} · Hari ke-{selectedPetak.maxHariKe}
-                    </p>
-                    <h2
-                      id="detail-petak-title"
-                      className="mt-0.5 font-mono-tabular text-2xl sm:text-3xl font-extrabold"
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="detail-petak-title"
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-3xl my-4 rounded-2xl border-2 border-slate-900 bg-white overflow-hidden shadow-2xl"
+            >
+              {/* Header Detail Petak (termasuk Luas Petak, KTG, dan Varietas dalam 1 kartu bersama Nomor Petak) */}
+              <div className={`px-5 py-4 flex items-start justify-between gap-4 ${headerStyle}`}>
+                <div className="min-w-0">
+                  <p className="text-xs font-extrabold uppercase tracking-wide opacity-90">
+                    Detail Petak {filterTab === 'selesai' ? 'Selesai' : 'Sedang Ditebang'} · Hari ke-{selectedPetak.maxHariKe}
+                  </p>
+                  <h2
+                    id="detail-petak-title"
+                    className="mt-0.5 font-mono-tabular text-2xl sm:text-3xl font-extrabold"
+                  >
+                    Petak{' '}
+                    <span
+                      className={
+                        selectedPetak.nomorPetak !== '-' &&
+                        !isRegisteredPetak(selectedPetak.nomorPetak)
+                          ? selectedPetak.worstStage === 'peringatan'
+                            ? 'text-sky-700 underline decoration-sky-600 decoration-2 underline-offset-4'
+                            : 'text-sky-200 underline decoration-sky-300 decoration-2 underline-offset-4'
+                          : undefined
+                      }
                     >
-                      Petak{' '}
-                      <span
-                        className={
-                          selectedPetak.nomorPetak !== '-' &&
-                          !isRegisteredPetak(selectedPetak.nomorPetak)
-                            ? selectedPetak.worstStage === 'peringatan'
-                              ? 'text-sky-700 underline decoration-sky-600 decoration-2 underline-offset-4'
-                              : 'text-sky-200 underline decoration-sky-300 decoration-2 underline-offset-4'
-                            : undefined
-                        }
-                      >
-                        {selectedPetak.nomorPetak}
-                      </span>
-                    </h2>
-                    <p className="mt-1 text-xs sm:text-sm font-bold opacity-95 tabular-nums">
-                      Mulai Awal: {formatDateTimeID(selectedPetak.earliestStartIso)} ·{' '}
+                      {selectedPetak.nomorPetak}
+                    </span>
+                  </h2>
+                  {selectedMapPlot && (
+                    <p className="mt-1 font-mono-tabular text-xs sm:text-sm font-extrabold opacity-95 tabular-nums">
+                      Luas: {selectedMapPlot.luas.toFixed(2)} ha · KTG: {selectedMapPlot.ktg || '-'} · Varietas: {selectedMapPlot.varietas || '-'}
+                    </p>
+                  )}
+                  <div className="mt-1 space-y-0.5 text-xs sm:text-sm font-bold opacity-95 tabular-nums">
+                    <p>Mulai Awal: {formatDateTimeID(selectedPetak.earliestStartIso)}</p>
+                    <p>
                       {selectedPetak.vendors.length} Vendor · {selectedPetak.totalPrograms} Rombongan
                     </p>
                   </div>
-
-                  <button
-                    type="button"
-                    onClick={closePetakModal}
-                    aria-label="Tutup detail petak"
-                    className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl bg-white/95 text-slate-950 hover:bg-white cursor-pointer shrink-0"
-                  >
-                    <X className="h-5 w-5" />
-                  </button>
                 </div>
-              );
-            })()}
 
-            {/* Daftar Nama Vendor dengan Pilihan Lihat Rombongan */}
-            <div className="p-4 sm:p-6 space-y-4 max-h-[75vh] overflow-y-auto bg-slate-50">
-              {(() => {
-                const selectedMapPlot = DIVISI3_MAP_PLOTS_BY_NO_BLOK.get(
-                  normalizeNoBlok(selectedPetak.nomorPetak)
-                );
-                if (!selectedMapPlot) return null;
-                return (
-                  <div className="rounded-xl border-2 border-slate-900 bg-white p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="space-y-0.5 text-xs sm:text-sm font-bold text-slate-800">
-                      <p className="tabular-nums">
-                        Luas Petak: <span className="font-extrabold text-slate-950">{selectedMapPlot.luas.toFixed(2)} ha</span> · KTG: <span className="font-extrabold text-slate-950">{selectedMapPlot.ktg || '-'}</span> · Varietas: <span className="font-extrabold text-slate-950">{selectedMapPlot.varietas || '-'}</span> · Kawasan {selectedMapPlot.kawasan}
-                      </p>
-                      <p className="font-mono-tabular text-xs text-slate-600">
-                        Koordinat: {selectedMapPlot.lat}, {selectedMapPlot.lng}
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      {onOpenPetakMap && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const petakKey = selectedPetak.nomorPetak;
-                            closePetakModal();
-                            onOpenPetakMap(petakKey);
-                          }}
-                          className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl border-2 border-slate-900 bg-white px-3.5 py-2 text-xs font-extrabold text-slate-950 hover:bg-slate-100 whitespace-nowrap cursor-pointer"
-                        >
-                          <MapPin className="h-4 w-4 shrink-0" />
-                          <span>Tracking Tebang</span>
-                        </button>
-                      )}
-                      <a
-                        href={selectedMapPlot.googleMapsUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-extrabold text-white hover:bg-emerald-800 whitespace-nowrap"
+                <button
+                  type="button"
+                  onClick={closePetakModal}
+                  aria-label="Tutup detail petak"
+                  className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl bg-white/95 text-slate-950 hover:bg-white cursor-pointer shrink-0"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              {/* Daftar Nama Vendor dengan Pilihan Lihat Rombongan */}
+              <div className="p-4 sm:p-6 space-y-4 max-h-[75vh] overflow-y-auto bg-slate-50">
+                {selectedMapPlot && (
+                  <div
+                    className={`grid gap-2.5 ${
+                      onOpenPetakMap ? 'grid-cols-2' : 'grid-cols-1'
+                    }`}
+                  >
+                    {onOpenPetakMap && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const petakKey = selectedPetak.nomorPetak;
+                          closePetakModal();
+                          onOpenPetakMap(petakKey);
+                        }}
+                        className="min-h-[44px] w-full inline-flex items-center justify-center gap-1.5 rounded-xl border-2 border-slate-900 bg-white px-3 py-2 text-xs sm:text-sm font-extrabold text-slate-950 hover:bg-slate-100 whitespace-nowrap cursor-pointer"
                       >
-                        <Navigation className="h-4 w-4 shrink-0" />
-                        <span>Google Maps</span>
-                        <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-                      </a>
-                    </div>
+                        <MapPin className="h-4 w-4 shrink-0" />
+                        <span>Tracking Tebang</span>
+                      </button>
+                    )}
+                    <a
+                      href={selectedMapPlot.googleMapsUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[44px] w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-3 py-2 text-xs sm:text-sm font-extrabold text-white hover:bg-emerald-800 whitespace-nowrap"
+                    >
+                      <Navigation className="h-4 w-4 shrink-0" />
+                      <span>Google Maps</span>
+                      <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                    </a>
                   </div>
-                );
-              })()}
+                )}
 
               {selectedPetak.worstStage === 'peringatan' && (
                 <div className="rounded-xl border-2 border-yellow-600 bg-yellow-100 p-3.5 text-sm font-extrabold text-slate-950">
                   {DAY3_WARNING_TEXT}
                 </div>
               )}
-
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-extrabold uppercase tracking-wide text-slate-800">
-                  Daftar Vendor di Petak{' '}
-                  <span
-                    className={
-                      selectedPetak.nomorPetak !== '-' &&
-                      !isRegisteredPetak(selectedPetak.nomorPetak)
-                        ? UNREGISTERED_PETAK_TEXT_CLASS
-                        : undefined
-                    }
-                  >
-                    {selectedPetak.nomorPetak}
-                  </span>{' '}
-                  ({selectedPetak.vendors.length})
-                </h3>
-                <span className="text-xs font-bold text-slate-600">
-                  Tekan Lihat Rombongan untuk rincian
-                </span>
-              </div>
 
               {selectedPetak.vendors.map((vendorGroup) => {
                 const vStyles = getStageStyles(vendorGroup.worstStage, 'rombongan');
@@ -966,7 +941,8 @@ export const PetakMonitoringView: React.FC<PetakMonitoringViewProps> = ({
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 };

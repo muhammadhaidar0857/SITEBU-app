@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   BarChart3,
+  CalendarRange,
   Users,
   X,
 } from 'lucide-react';
@@ -26,6 +27,7 @@ import {
 } from '../types/harvest';
 
 type RombonganTimingTone = 'green' | 'yellow' | 'red';
+type VendorStatsPeriodMode = 'todate' | 'last_7_days' | 'month';
 
 interface VendorStatsSectionProps {
   programs: HarvestProgram[];
@@ -93,6 +95,26 @@ const THREE_DAYS_MS = 72 * MS_PER_HOUR;
 const GREEN_TARGET = '#15803D';
 const AMBER_WARNING = '#B45309';
 const RED_CRITICAL = '#DC2626';
+
+const MONTH_NAMES_ID = [
+  'Januari',
+  'Februari',
+  'Maret',
+  'April',
+  'Mei',
+  'Juni',
+  'Juli',
+  'Agustus',
+  'September',
+  'Oktober',
+  'November',
+  'Desember',
+] as const;
+
+function formatShortDateID(date: Date): string {
+  const shortMonth = (MONTH_NAMES_ID[date.getMonth()] || '').slice(0, 3);
+  return `${date.getDate()} ${shortMonth} ${date.getFullYear()}`;
+}
 
 function parseDateSafe(value: unknown): Date | null {
   if (!value) return null;
@@ -378,7 +400,69 @@ export const VendorStatsSection: React.FC<VendorStatsSectionProps> = ({
   now,
   onSelectVendor,
 }) => {
+  const currentYear = now.getFullYear();
+  const currentMonth = now.getMonth() + 1;
+
+  const [periodMode, setPeriodMode] = useState<VendorStatsPeriodMode>('todate');
+  const [selectedYear, setSelectedYear] = useState<number>(currentYear);
+  const [selectedMonth, setSelectedMonth] = useState<number>(currentMonth);
   const [selectedBarVendorModal, setSelectedBarVendorModal] = useState<string | null>(null);
+
+  const yearOptions = useMemo(() => {
+    const years = new Set<number>([currentYear, currentYear - 1]);
+    for (const p of programs) {
+      const dt = parseDateSafe(p.tanggalMulai);
+      if (dt) years.add(dt.getFullYear());
+    }
+    return Array.from(years).sort((a, b) => b - a);
+  }, [programs, currentYear]);
+
+  const last7DaysStart = useMemo(
+    () => new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6, 0, 0, 0, 0),
+    [now]
+  );
+
+  const endOfTodayMs = useMemo(
+    () => new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999).getTime(),
+    [now]
+  );
+
+  const periodLabel = useMemo(() => {
+    if (periodMode === 'last_7_days') {
+      return `1 Minggu Terakhir (${formatShortDateID(last7DaysStart)} – ${formatShortDateID(now)})`;
+    }
+    if (periodMode === 'month') {
+      const monthName = MONTH_NAMES_ID[selectedMonth - 1] || '';
+      return `Bulan ${monthName} ${selectedYear}`;
+    }
+    return `To Date (Awal s/d ${formatShortDateID(now)})`;
+  }, [periodMode, last7DaysStart, now, selectedMonth, selectedYear]);
+
+  const filteredPrograms = useMemo(() => {
+    if (periodMode === 'todate') {
+      return programs.filter((p) => {
+        const dt = parseDateSafe(p.tanggalMulai);
+        if (!dt) return true;
+        return dt.getTime() <= endOfTodayMs;
+      });
+    }
+
+    if (periodMode === 'last_7_days') {
+      const startMs = last7DaysStart.getTime();
+      return programs.filter((p) => {
+        const dt = parseDateSafe(p.tanggalMulai);
+        if (!dt) return false;
+        const ms = dt.getTime();
+        return ms >= startMs && ms <= endOfTodayMs;
+      });
+    }
+
+    return programs.filter((p) => {
+      const dt = parseDateSafe(p.tanggalMulai);
+      if (!dt) return false;
+      return dt.getFullYear() === selectedYear && dt.getMonth() + 1 === selectedMonth;
+    });
+  }, [programs, periodMode, endOfTodayMs, last7DaysStart, selectedYear, selectedMonth]);
 
   // Tutup modal dengan tombol Escape
   useEffect(() => {
@@ -393,8 +477,8 @@ export const VendorStatsSection: React.FC<VendorStatsSectionProps> = ({
   }, [selectedBarVendorModal]);
 
   const vendorBarData = useMemo(
-    () => buildVendorPerformanceAggregates(programs, now),
-    [programs, now]
+    () => buildVendorPerformanceAggregates(filteredPrograms, now),
+    [filteredPrograms, now]
   );
 
   const activeBarVendorDetail = useMemo(() => {
@@ -436,7 +520,90 @@ export const VendorStatsSection: React.FC<VendorStatsSectionProps> = ({
         </div>
 
         <div className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-extrabold text-slate-800 tabular-nums self-start sm:self-center shrink-0">
-          {vendorBarData.length} Vendor · {programs.length} Program
+          {vendorBarData.length} Vendor · {filteredPrograms.length} Program
+        </div>
+      </div>
+
+      {/* Pilihan Waktu Program Tebang: To Date, 1 Minggu Terakhir, dan Pilih Bulan */}
+      <div className="rounded-xl border-2 border-slate-200 bg-slate-50 p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-slate-800 mr-1">
+            <CalendarRange className="h-4 w-4 text-emerald-800 shrink-0" />
+            <span>Waktu Program Tebang:</span>
+          </span>
+
+          <div
+            role="group"
+            aria-label="Filter waktu program tebang"
+            className="inline-grid grid-cols-3 gap-1 rounded-xl border-2 border-slate-900 bg-white p-0.5"
+          >
+            {(
+              [
+                { id: 'todate', label: 'To Date' },
+                { id: 'last_7_days', label: '1 Minggu Terakhir' },
+                { id: 'month', label: 'Pilih Bulan' },
+              ] as const
+            ).map((opt) => {
+              const active = periodMode === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setPeriodMode(opt.id)}
+                  aria-pressed={active}
+                  className={`min-h-[36px] rounded-lg px-2.5 sm:px-3 py-1 text-xs font-extrabold whitespace-nowrap cursor-pointer transition-colors ${
+                    active
+                      ? 'bg-slate-950 text-white'
+                      : 'text-slate-800 hover:bg-slate-100'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {periodMode === 'month' && (
+            <div className="flex items-center gap-1.5">
+              <label htmlFor="vendor-stats-month-select" className="sr-only">
+                Pilih Bulan
+              </label>
+              <select
+                id="vendor-stats-month-select"
+                value={selectedMonth}
+                onChange={(e) => setSelectedMonth(Number(e.target.value))}
+                className="min-h-[38px] rounded-lg border-2 border-slate-900 bg-white px-2.5 py-1 text-xs sm:text-sm font-extrabold text-slate-950 focus:border-emerald-700 focus:outline-none cursor-pointer"
+              >
+                {MONTH_NAMES_ID.map((monthName, idx) => (
+                  <option key={monthName} value={idx + 1}>
+                    {monthName}
+                  </option>
+                ))}
+              </select>
+
+              <label htmlFor="vendor-stats-year-select" className="sr-only">
+                Pilih Tahun
+              </label>
+              <select
+                id="vendor-stats-year-select"
+                value={selectedYear}
+                onChange={(e) => setSelectedYear(Number(e.target.value))}
+                className="min-h-[38px] rounded-lg border-2 border-slate-900 bg-white px-2.5 py-1 text-xs sm:text-sm font-extrabold text-slate-950 font-mono-tabular focus:border-emerald-700 focus:outline-none cursor-pointer"
+              >
+                {yearOptions.map((yr) => (
+                  <option key={yr} value={yr}>
+                    {yr}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <p className="text-xs font-bold text-slate-700 tabular-nums">
+            Periode: <span className="font-extrabold text-slate-950">{periodLabel}</span>
+          </p>
         </div>
       </div>
 
@@ -444,7 +611,9 @@ export const VendorStatsSection: React.FC<VendorStatsSectionProps> = ({
       {vendorBarData.length === 0 ? (
         <div className="rounded-xl border border-slate-300 bg-slate-50 p-6 text-center">
           <p className="text-sm font-bold text-slate-700">
-            Belum ada data program rombongan vendor yang tercatat.
+            {programs.length === 0
+              ? 'Belum ada data program rombongan vendor yang tercatat.'
+              : `Belum ada data program tebang pada periode ${periodLabel}.`}
           </p>
         </div>
       ) : (
@@ -606,7 +775,7 @@ export const VendorStatsSection: React.FC<VendorStatsSectionProps> = ({
                     Ringkasan Rombongan (&lt; 36 Jam) · {activeBarVendorDetail.vendor}
                   </h3>
                   <p className="mt-0.5 text-xs sm:text-sm font-semibold text-slate-600 tabular-nums">
-                    {activeBarVendorDetail.under36CompletionPercent}% program selesai &lt; 36 jam ({activeBarVendorDetail.completedUnder36Count} dari {activeBarVendorDetail.total} program)
+                    {activeBarVendorDetail.under36CompletionPercent}% program selesai &lt; 36 jam ({activeBarVendorDetail.completedUnder36Count} dari {activeBarVendorDetail.total} program) · {periodLabel}
                   </p>
                 </div>
               </div>
